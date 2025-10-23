@@ -14,6 +14,10 @@ public class PlayerAttack : MonoBehaviour
     [SerializeField] private ParticleSystem slashFX;
     [SerializeField] private float minDistanceMeleeAttack;
 
+    [Header("Auto Targeting")]
+    [SerializeField] private bool autoTargetEnabled = true;
+    [SerializeField] private float autoTargetRange = 5f;
+
     public Weapon CurrentWeapon { get; set; }
     
     private PlayerActions actions;
@@ -42,11 +46,23 @@ public class PlayerAttack : MonoBehaviour
 
     private void Update()
     {
+        // auto-select nearest enemy when enabled
+        if (autoTargetEnabled)
+        {
+            AutoSelectNearestEnemy();
+        }
+
         GetFirePosition();
     }
 
     private void Attack()
     {
+        // if no target, try to auto-select one before attacking
+        if (enemyTarget == null && autoTargetEnabled)
+        {
+            AutoSelectNearestEnemy();
+        }
+
         if (enemyTarget == null) return;
         if (attackCoroutine != null)
         {
@@ -141,6 +157,53 @@ public class PlayerAttack : MonoBehaviour
                 currentAttackPosition = attackPositions[2];
                 currentAttackRotation = -180f;
                 break;
+        }
+    }
+
+    private void AutoSelectNearestEnemy()
+    {
+        // keep current target if still valid and within range
+        if (enemyTarget != null)
+        {
+            EnemyHealth h = enemyTarget.GetComponent<EnemyHealth>();
+            if (h != null && h.CurrentHealth > 0f &&
+                Vector3.Distance(transform.position, enemyTarget.transform.position) <= autoTargetRange)
+            {
+                return;
+            }
+        }
+
+        // FindObjectsByType is available in newer Unity; fall back to FindObjectsOfType if not.
+#if UNITY_2023_1_OR_NEWER
+        EnemyBrain[] enemies = UnityEngine.Object.FindObjectsByType<EnemyBrain>(UnityEngine.FindObjectsSortMode.None);
+#else
+        EnemyBrain[] enemies = UnityEngine.Object.FindObjectsOfType<EnemyBrain>();
+#endif
+        float bestDist = float.MaxValue;
+        EnemyBrain best = null;
+        foreach (var e in enemies)
+        {
+            if (e == null) continue;
+            EnemyHealth eh = e.GetComponent<EnemyHealth>();
+            if (eh == null || eh.CurrentHealth <= 0f) continue;
+            float d = Vector3.Distance(transform.position, e.transform.position);
+            if (d <= autoTargetRange && d < bestDist)
+            {
+                bestDist = d;
+                best = e;
+            }
+        }
+
+        enemyTarget = best;
+
+        // notify selection manager so selector sprite and other listeners update
+        if (enemyTarget != null)
+        {
+            SelectionManager.SelectEnemyExternally(enemyTarget);
+        }
+        else
+        {
+            SelectionManager.ClearSelectionExternally();
         }
     }
     
